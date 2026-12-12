@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Симулятор планет</title>
+<meta name="claude:search" content="Песочница-симулятор космоса с гравитацией: игрок ставит звёзды, планеты, чёрные дыры и пульсары перетаскиванием, задаёт им скорость и направляет планеты друг в друга. При столкновениях планеты деформируются и раскалываются на обломки, из которых собираются новые планеты, чёрные дыры всё поглощают. На планеты можно приземлиться и смотреть, как сама собой развивается жизнь до цивилизации. Чёрные дыры разрывают тела приливными силами и сливаются с гравитационными волнами, пульсары сталкиваются в килоновую. Есть газовые гиганты с кольцами, ледяные и лавовые планеты, спутники выключаемая гравитация и двойные звёзды. Развитые цивилизации делятся на государства с границами, городами, религией и правительством войны между странами, заводы, реальные границы, настоящая форма планеты и летают на спутники. Вселенную можно сохранить и загрузить. Похоже на Universe Sandbox и Spore.">
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--space:#05060f;--panel:#141a33;--ink:#e6ecff;--dim:#8d97c2;--acc:#7cc4ff;--sel:#ffd27a;color-scheme:dark;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--panel:#dfe6fb;--ink:#101633;--dim:#4a5480;--acc:#1f6fd1;--sel:#e0901a}}
+:root[data-theme="light"]{--panel:#dfe6fb;--ink:#101633;--dim:#4a5480;--acc:#1f6fd1;--sel:#e0901a}
+html,body{height:100%;margin:0}
+body{background:var(--space);font-family:"Exo 2",system-ui,sans-serif;display:flex;flex-direction:column;color:var(--ink)}
+canvas{flex:1;min-height:0;width:100%;display:block;touch-action:none}
+.bar{display:flex;gap:6px;padding:6px 8px;background:var(--panel)}
+button{flex:1;padding:10px 8px;white-space:nowrap;border:0;border-radius:10px;font:700 14px "Exo 2",sans-serif;background:var(--acc);color:#04102a;cursor:pointer}
+button.on{background:var(--sel)}
+#tools{overflow-x:auto}#tools button{flex:0 0 auto}[hidden]{display:none!important}
+#menu{position:fixed;inset:0;background:rgba(0,0,10,.7);display:flex;align-items:center;justify-content:center;padding:16px;z-index:5}
+.box{background:var(--panel);border-radius:14px;padding:14px;width:100%;max-width:420px;max-height:80vh;overflow:auto;box-sizing:border-box}
+.box h2{margin:0 0 12px;font-size:20px}
+.slot{display:flex;gap:6px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.slot input{flex:1 1 120px;min-width:0;padding:9px;border-radius:8px;border:1px solid var(--dim);background:transparent;color:var(--ink);font:15px "Exo 2",sans-serif}
+.slot button{flex:0 0 auto}.slot small{width:100%;color:var(--dim)}button:disabled{opacity:.35}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#info{background:var(--panel);padding:6px 12px;font-size:14px}
+#news{font-size:13px;max-height:72px;overflow:hidden;margin-top:4px}#log{color:var(--dim);font-size:13px;height:36px;overflow:hidden}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="info"><div id="txt">✋ — ничего не создавать. Выбери объект и тяни: куда тянешь, туда полетит. Тап по планете — приземлиться</div><div id="news"></div><div id="log"></div></div>
+<div class="bar" id="tools"><button data-t="none" class="on">✋</button><button data-t="planet">🌍 Планета</button><button data-t="giant">🪐 Гигант</button><button data-t="moon">🌙 Спутник</button><button data-t="star">☀️ Звезда</button><button data-t="bh">⚫ Дыра</button><button data-t="pulsar">💫 Пульсар</button></div>
+<div class="bar" id="kinds" hidden><button data-k="random" class="on">🎲 Случайная</button><button data-k="normal">🌍 Земная</button><button data-k="ice">🧊 Ледяная</button><button data-k="lava">🌋 Лавовая</button></div>
+<div class="bar"><button id="bBack" hidden>← В космос</button><button id="bZo" hidden>🔍−</button><button id="bZi" hidden>🔍+</button><button id="bEra" hidden>🕰 Эпохи</button><button id="bGrav" class="on">🧲 Гравитация</button><button id="bSave">💾 Сохранения</button><button id="bClr">Очистить</button><button id="bSnd">🔊 Звук</button></div>
+<div id="menu" hidden><div class="box"><h2>Сохранения</h2><div id="slots"></div><button id="mClose">Закрыть</button></div></div>
+<script>
+const c=document.getElementById('c'),g=c.getContext('2d'),T=document.getElementById('txt'),L=document.getElementById('log');
+const STAGE=['Безжизненная','Микробы','Водоросли и мхи','Леса','Животные','Цивилизация'],G=80;
+const MASS={planet:200,star:3000,bh:9000,pulsar:2000,rock:.4},RAD={planet:9,star:20,bh:14,pulsar:9,rock:3};
+vd=null,VR={a:0,t:.35,z:1},view=null,logs=[],bg=[],tool='none',grav=true,drag=null;
+const R=(a,b)=>a+Math.random()*(b-a),SY=['ке','ра','то','ми','зар','он','ли','ве','ус','та','ни','гор'];
+const nm=()=>{let s='';for(let i=0;i<2+Math.random()*2|0;i++)s+=SY[Math.random()*12|0];return s[0].toUpperCase()+s.slice(1)};
+function size(){const d=devicePixelRatio||1;W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0);
+ bg=Array.from({length:140},()=>[Math.random()*W,Math.random()*H,Math.random()])}
+function log(t){logs.unshift(t);logs=logs.slice(0,2);L.innerHTML=logs.join('<br>')}
+function make(t,x,y){const b={t,x,y,vx:0,vy:0,m:MASS[t]*R(.8,1.2),r:RAD[t]*R(.85,1.2),seed:Math.random()*1e4,ph:0};
+ if(t=='planet'){b.kind=['normal','normal','ice','lava'][Math.random()*4|0];b.water=Math.random();b.land=1-b.water;b.name=nm();b.life=0;b.prog=0;b.cr=[]}
+ if(t=='star')b.col=['#ffd27a','#fff1c9','#ff9a5c','#a9d2ff'][Math.random()*4|0];return b}
+const KN={ice:' (ледяная)',lava:' (лавовая)',giant:' (газовый гигант)',moon:' (спутник)'};
+const GOV=['Коммунистическое','Фашистское','Демократическое','Монархическое'],REL={'Горайство':'их бог даёт еду за жертву','Атеизм':'не верят в богов','Яовство':'верят во много разных богов'},SCOL=['#ff5a5a','#5ab0ff','#ffd24a','#b06bff','#5fe08a'];
+const pick=a=>a[Math.random()*a.length|0];
+function civ(p,dt){if(p.life<5){p.states=null;return}
+ if(!p.states){p.states=Array.from({length:2+Math.random()*3|0},(_,i)=>({name:nm()+'ия',col:SCOL[i],rel:pick(Object.keys(REL)),gov:pick(GOV),dev:R(5,20),sx:R(-1,1),sy:R(-.8,.8),cities:[nm()]}));log('🏛 На '+p.name+' появились первые государства')}
+ for(const s of p.states){s.dev=Math.min(100,s.dev+dt*R(.3,.9));if(s.cities.length<1+s.dev/15)s.cities.push(nm());if(Math.random()<dt*.004){s.gov=pick(GOV);log('⚔️ Революция в '+s.name+' ('+p.name+'): теперь '+s.gov.toLowerCase()+' правительство')}}
+ const s=p.states.reduce((a,b)=>a.dev>b.dev?a:b);if(s.dev>=60&&SH.length<8&&Math.random()<dt*.15){const m=B.find(o=>o.kind=='moon'&&o!==p&&Math.hypot(o.x-p.x,o.y-p.y)<120);if(m)SH.push({x:p.x,y:p.y,m,s,col:s.col})}}
+function stInfo(s){return `<b style="color:${s.col}">${s.name}</b> — ${s.gov.toLowerCase()} правительство<br>Религия: ${s.rel} (${REL[s.rel]}) · Развитие ${s.dev|0}%<br>Города: ${s.cities.join(', ')}`}
+function pickState(e){const[x,y]=pt(e),h=[...(view._land||[])].reverse().find(l=>Math.hypot(l.x-x,l.y-y)<l.r);view.sel=h?h.st:null}
+const YPS=1,TECH={'Еда':0,'Энергия':8,'Металл':20,'Станки':35},TW=192,TH=96,RES=['Энергия','Еда','Металл','Станки'],FT={'Энергия':[['Дровяные печи',8],['Водяные мельницы',20],['Угольная ТЭС',42],['Солнечная станция',58],['АЭС',58]],'Еда':[['Охота и собирательство',0],['Земледельческие общины',6],['Мельницы и амбары',20],['Агрокомбинат',42],['Теплицы',58]],'Металл':[['Кузница',20],['Мануфактура',30],['Металлургический завод',42]],'Станки':[['Мастерская',35],['Станкозавод',42],['Электронный завод',75]]};
+function mk(r,dev,ex){const o=FT[r].filter(x=>x[1]<=dev&&!(ex||[]).some(f=>f.n==x[0])),x=o.length?pick(o):pick(FT[r].filter(x=>x[1]<=dev));return{r,n:x[0],m:x[1],on:true}}
+function h3(a,b,c,s){let h=Math.imul(a,374761393)^Math.imul(b,668265263)^Math.imul(c,1274126177)^Math.imul(s,2147483647);h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967295}
+function vn(x,y,z,s){const a=Math.floor(x),b=Math.floor(y),c=Math.floor(z),u=x-a,v=y-b,w=z-c,U=u*u*(3-2*u),V=v*v*(3-2*v),Q=w*w*(3-2*w);let r=0;for(let i=0;i<2;i++)for(let j=0;j<2;j++)for(let k=0;k<2;k++)r+=h3(a+i,b+j,c+k,s)*(i?U:1-U)*(j?V:1-V)*(k?Q:1-Q);return r}
+const fbm=(x,y,z,s)=>vn(x*2,y*2,z*2,s)*.55+vn(x*4,y*4,z*4,s+7)*.3+vn(x*8,y*8,z*8,s+13)*.15;
+const sv=(i,j)=>{const lat=(j+.5)/TH*Math.PI-Math.PI/2,lon=i/TW*6.2832,cl=Math.cos(lat);return[cl*Math.cos(lon),Math.sin(lat),cl*Math.sin(lon)]};
+function genTex(p){const s=(p.seed|0)%997,H=new Float32Array(TW*TH);for(let j=0;j<TH;j++)for(let i=0;i<TW;i++){const[x,y,z]=sv(i,j);H[j*TW+i]=fbm(x,y,z,s)}
+ const so=Float32Array.from(H).sort(),th=so[Math.min(TW*TH-1,Math.max(0,Math.floor(Math.min(.95,Math.max(.05,p.water))*TW*TH)))],base=new Uint8ClampedArray(TW*TH*3),K=p.kind;
+ for(let q=0;q<TW*TH;q++){const e=H[q]-th,L=e>=0;base.set(K=='ice'?(L?[240,248,255]:[150,200,230]):K=='lava'?(L?[50,15,10]:[255,90,30]):K=='moon'?(L?[140,140,150]:[90,90,98]):L?(e>.12?[235,235,240]:e>.07?[130,120,105]:[70+e*300,140-e*200,60]):[20,Math.max(40,95+e*200),Math.max(90,175+e*400)],q*3)}
+ p.tex={H,th,base,own:new Int16Array(TW*TH).fill(-1),bd:new Uint8Array(TW*TH)};if(p.ownS){p.tex.own=Int16Array.from(p.ownS);p.ownS=null;if(p.states)borders(p)}}
+function assign(p,list){const t=p.tex,seeds=[];for(let n=0;n<3000&&seeds.length<list.length;n++){const q=Math.random()*TW*TH|0;if(t.H[q]>=t.th)seeds.push(q)}
+ list.forEach((s,k)=>{s.seed=seeds[k]??seeds[0];s.v=sv(s.seed%TW,s.seed/TW|0)});
+ for(let q=0;q<TW*TH;q++){if(t.H[q]<t.th){t.own[q]=-1;continue}const[x,y,z]=sv(q%TW,q/TW|0);let b=1e9,bi=0;list.forEach((s,k)=>{const d=(x-s.v[0])**2+(y-s.v[1])**2+(z-s.v[2])**2;if(d<b){b=d;bi=k}});t.own[q]=b<.004?list[bi].id:-1}
+ borders(p)}
+function borders(p){const t=p.tex,o=t.own,bd=t.bd.fill(0),adj={},ar={};
+ for(let j=0;j<TH;j++)for(let i=0;i<TW;i++){const q=j*TW+i,a=o[q];if(a<0)continue;ar[a]=(ar[a]||0)+1;
+  for(const r of[j*TW+(i+1)%TW,j<TH-1?q+TW:-1]){if(r<0)continue;const b=o[r];if(b>=0&&b!=a){bd[q]=bd[r]=1;(adj[a]=adj[a]||new Set).add(b);(adj[b]=adj[b]||new Set).add(a)}}}
+ for(const s of p.states)s.area=ar[s.id]||0;p.adj=adj}
+const near=(a,b)=>{let dx=Math.abs(a%TW-b%TW);dx=Math.min(dx,TW-dx);return Math.hypot(dx,(a/TW|0)-(b/TW|0))<7};
+function addCity(p,s,q){for(let k=0;k<12;k++){const c=k?ownedTexel(p,s.id):q;if(c<0)return;if(p.cities.some(o=>near(o.i,c)))continue;const[x,y,z]=sv(c%TW,c/TW|0);p.cities.push({name:nm(),st:s.id,i:c,lat:Math.asin(y),lon:Math.atan2(z,x)});return}}
+function ownedTexel(p,id){for(let k=0;k<400;k++){const q=Math.random()*TW*TH|0;if(p.tex.own[q]==id)return q}const o=Math.random()*TW*TH|0;for(let k=0;k<TW*TH;k++){const q=(k+o)%(TW*TH);if(p.tex.own[q]==id)return q}return -1}
+function civ(p,dt){if(p.life<5){p.states=p.cities=p.war=p.boats=null;return}
+ if(p.states&&!p.states[0].un)p.states=null;
+ if(p.states&&!p.tex){const o=p.ownS;genTex(p);if(!o)p.states=null}
+ if(!p.states){if(!p.tex)genTex(p);p.sid=0;const LN=p.tex.H.reduce((n,h)=>n+(h>=p.tex.th),0);p.states=Array.from({length:1},()=>({id:p.sid,name:nm()+'ия',col:hcol(p.sid++),...(g=>({gov:g,rel:pickRel(g)}))(pick(GOV)),dev:R(1,4),un:{'Еда':1},fac:[mk('Еда',0)]}));p.cities=[];p.boats=[];assign(p,p.states);for(const s of p.states)addCity(p,s,s.seed);log('🏛 На '+p.name+' появились первые государства')}
+ if(!p._cp){p._cp=1;const k=[];for(const c of p.cities)if(!k.some(o=>near(o.i,c.i)))k.push(c);p.cities=k}
+ if(p.states.some(s=>s.area===0)){const dead=p.states.filter(s=>s.area===0).map(s=>s.id);p.states=p.states.filter(s=>s.area!==0);p.cities=p.cities.filter(c=>!dead.includes(c.st));if(!p.states.length){p.states=null;return}}
+ if(Math.random()<dt*.02&&Math.max(...p.states.map(s=>s.dev))>=8)colonize(p);
+ for(const s of p.states)if(s.area>400&&Math.random()<dt*.01){split(p,s);break}
+ for(const s of p.states){const has=r=>s.fac.some(f=>f.on&&f.r==r);for(const r of RES)if(s.dev>=TECH[r]&&!s.un[r]){s.un[r]=1;s.fac.push(mk(r,s.dev));log('🔬 '+s.name+' освоила новую отрасль: '+r.toLowerCase())}const miss=RES.filter(r=>s.un[r]&&!has(r));
+  s.dev=Math.max(0,Math.min(100,s.dev+(miss.length?-dt*.12*miss.length:dt*YPS*R(.01,.03))-(p.war&&(p.war.a==s.id||p.war.b==s.id)?dt*.04:0)));
+  if(Math.random()<dt*.002){const on=s.fac.filter(f=>f.on);if(on.length&&Math.random()<.6){const f=pick(on);f.on=false;log('🏭 '+s.name+' закрыла «'+f.n+'»: '+(has(f.r)?'замена есть, развитие не страдает':'замены нет, начался спад'))}}
+  for(const r of miss)if(Math.random()<dt*.008){const f=s.fac.find(f=>!f.on&&f.r==r);if(f)f.on=true;else s.fac.push(mk(r,s.dev))}
+  if(Math.random()<dt*.008){const r=pick(RES.filter(r=>s.un[r])),fs=s.fac.filter(f=>f.r==r);if(fs.length<3&&FT[r].some(x=>x[1]<=s.dev&&!fs.some(f=>f.n==x[0]))){const nf=mk(r,s.dev,fs);s.fac.push(nf);if(nf.m>=20)log('🏗 '+s.name+' построила «'+nf.n+'»')}}
+  if(Math.random()<dt*.0008){s.gov=pick(GOV);const o=s.rel;if(Math.random()<.6)s.rel=pickRel(s.gov);log('⚔️ Революция в '+s.name+': '+s.gov.toLowerCase()+' правительство'+(s.rel!=o?', религия теперь '+s.rel:''))}
+  if(p.cities.filter(c=>c.st==s.id).length<1+s.dev/12&&Math.random()<dt*.2){const q=ownedTexel(p,s.id);if(q>=0)addCity(p,s,q)}}
+ p.year=(p.year||0)+dt*YPS;expand(p,dt);boats(p,dt);war(p,dt);news(p,dt);
+ const best=p.states.reduce((a,b)=>a.dev>b.dev?a:b);if(best.dev>=60&&SH.length<8&&Math.random()<dt*.15){const m=B.find(o=>o.kind=='moon'&&o!==p&&Math.hypot(o.x-p.x,o.y-p.y)<120);if(m)SH.push({x:p.x,y:p.y,m,s:best,col:best.col,dev:best.dev})}}
+const NW=document.getElementById('news'),ERAS=[{n:'Каменный век',at:0,y:'≈ 10 000 до н.э.'},{n:'Древний мир',at:6,y:'≈ 3000 до н.э.'},{n:'Античность',at:12,y:'≈ 500 до н.э.'},{n:'Средневековье',at:20,y:'≈ 1000 г.'},{n:'Возрождение',at:30,y:'≈ 1500 г.'},{n:'Промышленная революция',at:42,y:'≈ 1850 г.'},{n:'XX век',at:58,y:'≈ 1950 г.'},{n:'Современность',at:75,y:'≈ 2020 г.'},{n:'Будущее',at:90,y:'после 2100 г.'}],
+NEWS=[['{p} из племени {s} приручил огонь у реки','Охотники {s} впервые поймали мамонта у {c}'],['{p} основал первую деревню {c}','В {s} изобрели колесо: это сделал {p}'],['Философ {p} из {c} уверен, что мир — шар','{p} построил арену в {c}'],['Король {p} объявил турнир в {c}','Чума в {c}: в {s} паника'],['Художник {p} написал в {c} великую картину','{p} изобрёл печатный станок в {c}'],['Инженер {p} запустил паровую машину в {c}','Рабочие {c} вышли на забастовку'],['Радио {c} передало речь лидера {s}','Учёный {p} из {c} расщепил атом'],['Блогер {p} из {c} набрал миллион подписчиков','{p} из {c} выиграл олимпийское золото для {s}'],['{p} основал колонию на орбите {s}','Учёный {p} победил старение']];
+const era=d=>ERAS.filter(e=>e.at<=d).pop();
+function news(p,dt){if(Math.random()>dt*.06)return;const s=pick(p.states),cs=p.cities.filter(c=>c.st==s.id),c=cs.length?pick(cs).name:s.name,e=ERAS.indexOf(era(s.dev)),
+ rl={'Горайство':'Жрецы {s} принесли жертву: в {c} собрали богатый урожай','Атеизм':'Учёный {p} из {s} заявил, что боги не нужны','Яовство':'Жрецы {s} спорят, какому богу посвятить храм в {c}'}[s.rel],
+ gv={'Коммунистическое':'Партия {s} объявила новый план для {c}','Фашистское':'В {c} прошёл военный парад {s}','Демократическое':'В {s} прошли выборы: победил {p}','Монархическое':'Король {p} устроил бал в {c}'}[s.gov],
+ t=Math.random()<.3&&CB[s.gov+'|'+s.rel]?CB[s.gov+'|'+s.rel]:Math.random()<.3?rl:Math.random()<.3?gv:pick(NEWS[e]);
+ (p.news=p.news||[]).unshift({y:p.year|0,t:t.replace(/\{s\}/g,s.name).replace(/\{c\}/g,c).replace(/\{p\}/g,nm())});p.news=p.news.slice(0,8)}
+bEra.onclick=()=>{document.querySelector('#menu h2').textContent='Эпохи развития';document.getElementById('slots').innerHTML=ERAS.map(e=>`<div class="slot"><b>${e.n}</b><small>Развитие от ${e.at}% · как у нас ${e.y}</small></div>`).join('');menu.hidden=false};
+function tri(a,b,c,d,e,f){g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.lineTo(e,f);g.fill()}
+function house(x,y,s,e,k){const h=s*(.9+((k*37)%5)*.3);
+ if(e==0){g.fillStyle='#6b5a48';g.beginPath();g.arc(x+s/2,y,s*.9,Math.PI,0);g.fill();g.fillStyle='#120d08';g.beginPath();g.arc(x+s/2,y,s*.4,Math.PI,0);g.fill();return}
+ if(e==1){g.fillStyle='#a07a4c';g.fillRect(x,y-s*.7,s,s*.7);g.fillStyle='#d9c25a';tri(x-s*.2,y-s*.7,x+s*1.2,y-s*.7,x+s/2,y-s*1.5);return}
+ const hh=h*[0,0,1,1.2,1.4,1.6,2.2,3,3.4][e];g.fillStyle=['','','#e8e2d0','#9a9a9a','#d8b98a','#9c4a3a','#b8bcc6','#6fa8dc','#bfefff'][e];g.fillRect(x,y-hh,s,hh);
+ if(e==2){g.fillStyle='#cfc8b0';tri(x-s*.1,y-hh,x+s*1.1,y-hh,x+s/2,y-hh-s*.5)}
+ if(e==3){g.fillStyle='#b5402f';tri(x-s*.1,y-hh,x+s*1.1,y-hh,x+s/2,y-hh-s*.8)}
+ if(e==4){g.fillStyle='#8a3b2a';tri(x-s*.15,y-hh,x+s*1.15,y-hh,x+s/2,y-hh-s*.7)}
+ if(e==8){g.fillStyle='#7fe8ff';g.beginPath();g.arc(x+s/2,y-hh,s*.6,Math.PI,0);g.fill()}
+ g.fillStyle='#ffe28a';for(let j=0;j<Math.min(4,hh/s*1.5|0)+1;j++){g.fillRect(x+s*.2,y-hh+s*.3+j*s*.6,s*.2,s*.25);if(e>=5)g.fillRect(x+s*.6,y-hh+s*.3+j*s*.6,s*.2,s*.25)}}
+function boat(X,Y,s,E){g.save();g.translate(X,Y);
+ if(E<=1){g.fillStyle='#8a6a3c';g.fillRect(-s,-s*.2,s*2,s*.5);g.fillStyle='#6b5030';g.fillRect(-s*.8,-s*.45,s*1.6,s*.25)}
+ else if(E<=3){g.fillStyle='#5a3a22';g.beginPath();g.arc(0,0,s,0,Math.PI);g.fill();g.fillStyle='#f4f0e0';tri(-s*.1,-s*.1,-s*.1,-s*1.6,s*.9,-s*.1)}
+ else if(E==4){g.fillStyle='#4a2f1a';g.beginPath();g.arc(0,0,s*1.2,0,Math.PI);g.fill();g.fillStyle='#f4f0e0';tri(-s*.6,-s*.1,-s*.6,-s*1.7,s*.1,-s*.1);tri(s*.2,-s*.1,s*.2,-s*1.9,s*1,-s*.1)}
+ else if(E==5){g.fillStyle='#333';g.fillRect(-s*1.3,-s*.3,s*2.6,s*.6);g.fillStyle='#a33';g.fillRect(-s*.3,-s,s*.4,s*.7);circ(-s*.1,-s*1.3-((performance.now()/700)%1)*s,s*.35,'rgba(200,200,200,.5)')}
+ else if(E<=7){g.fillStyle='#5b6b80';g.fillRect(-s*1.6,-s*.3,s*3.2,s*.6);g.fillStyle='#e8e8ee';g.fillRect(s*.4,-s*.9,s*.9,s*.6);['#d55','#5a5','#58d'].forEach((c,i)=>{g.fillStyle=c;g.fillRect(-s*1.4+i*s*.55,-s*.65,s*.5,s*.35)})}
+ else{g.fillStyle='rgba(127,232,255,.35)';g.beginPath();g.ellipse(0,s*.1,s*1.8,s*.5,0,0,7);g.fill();g.fillStyle='#e8fbff';g.beginPath();g.ellipse(0,0,s*1.3,s*.35,0,0,7);g.fill()}
+ g.restore()}
+function boats(p,dt){const t=p.tex;p.boats=(p.boats||[]).filter(b=>p.states.some(s=>s.id==b.st));
+ for(const s of p.states){const want=Math.min(4,1+(s.dev/20|0));if(p.boats.filter(b=>b.st==s.id).length<want&&Math.random()<dt*.2){const cs=p.cities.filter(c=>c.st==s.id);if(!cs.length)continue;const c=pick(cs);for(let k=0;k<40;k++){const x=(c.i%TW)+R(-8,8),y=(c.i/TW|0)+R(-6,6),q=Math.floor(y)*TW+((Math.floor(x)%TW)+TW)%TW;if(y>=0&&y<TH&&t.H[q]<t.th){p.boats.push({st:s.id,x:(x+TW)%TW,y,a:R(0,6.3)});break}}}}
+ for(const b of p.boats){b.a+=R(-.5,.5)*dt;const nx=(b.x+Math.cos(b.a)*1.2*dt+TW)%TW,ny=b.y+Math.sin(b.a)*1.2*dt,q=Math.floor(ny)*TW+Math.floor(nx);if(ny>=0&&ny<TH&&t.H[q]<t.th){b.x=nx;b.y=ny}else b.a=R(0,6.3)}}
+function rocket(s){const a=Math.atan2(s.m.y-s.y,s.m.x-s.x),d=s.dev||60;g.save();g.translate(s.x,s.y);g.rotate(a);g.scale(1.3,1.3);
+ g.fillStyle='#ffb347';tri(-6,-1.5,-6,1.5,-10-Math.random()*3,0);
+ if(d<75){g.fillStyle='#f2f2f2';g.fillRect(-6,-1.8,10,3.6);g.fillStyle='#d33';tri(4,-1.8,4,1.8,8,0);tri(-6,-1.8,-8,-4,-3,-1.8);tri(-6,1.8,-8,4,-3,1.8)}
+ else if(d<90){g.fillStyle='#fff';g.fillRect(-6,-1.5,12,3);g.fillStyle='#222';tri(6,-1.5,6,1.5,9,0);g.fillStyle='#ccd';tri(-6,0,2,-5,2,0);tri(-6,0,2,5,2,0)}
+ else{g.fillStyle='#7fe8ff';g.beginPath();g.ellipse(0,0,9,2.6,0,0,7);g.fill();g.fillStyle='#fff';g.beginPath();g.ellipse(2,0,3,1.2,0,0,7);g.fill();g.strokeStyle='rgba(127,232,255,.5)';g.beginPath();g.arc(0,0,11,0,7);g.stroke()}
+ g.restore()}
+const RW={'Коммунистическое':[.15,.65,.2],'Фашистское':[.3,.4,.3],'Демократическое':[.33,.34,.33],'Монархическое':[.4,.15,.45]};
+function pickRel(g){const w=RW[g],ks=['Горайство','Атеизм','Яовство'];let x=Math.random(),i=0;while(i<2&&(x-=w[i])>0)i++;return ks[i]}
+const CB={'Коммунистическое|Атеизм':'Власти {s} закрыли храмы в {c} и объявили религию пережитком','Коммунистическое|Горайство':'В {s} запретили жертвоприношения, но верующие молятся тайно в {c}','Коммунистическое|Яовство':'В {s} запретили храмы, верующие молятся тайно в {c}','Фашистское|Атеизм':'Пропаганда {s} объявила: бога нет, есть только государство','Фашистское|Горайство':'Власти {s} превратили религию в орудие пропаганды в {c}','Фашистское|Яовство':'Власти {s} превратили религию в орудие пропаганды в {c}','Монархическое|Горайство':'Король {p} лично принёс жертву богу в {c}','Монархическое|Яовство':'Король {p} велел построить храмы всем богам в {c}','Монархическое|Атеизм':'Король {p} запретил проповедь атеизма в {s}','Демократическое|Атеизм':'В {s} спорят о свободе веры в {c}','Демократическое|Горайство':'В {s} прошёл митинг за свободу веры в {c}','Демократическое|Яовство':'В {s} прошёл митинг за свободу веры в {c}'};
+function hcol(i){const h=(i*137.508)%360,f=n=>{const k=(n+h/30)%12;return Math.round(255*(.55-.315*Math.max(-1,Math.min(k-3,9-k,1))))};return '#'+[f(0),f(8),f(4)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function colonize(p){const t=p.tex;for(let k=0;k<80;k++){const q=Math.random()*TW*TH|0;if(t.own[q]<0&&t.H[q]>=t.th){const par=pick(p.states),id=p.sid++,ns={id,name:nm()+'ия',col:hcol(id),rel:par.rel,gov:pick(GOV),dev:par.dev*.5,un:{...par.un},fac:par.fac.filter(f=>f.on).map(f=>({...f}))};p.states.push(ns);t.own[q]=id;addCity(p,ns,q);borders(p);log('⛵ '+par.name+' основала колонию '+ns.name+' на новых землях ('+p.name+')');return}}}
+function split(p,s){const t=p.tex,q=ownedTexel(p,s.id);if(q<0)return;const[x,y,z]=sv(q%TW,q/TW|0),id=p.sid++,ns={id,name:nm()+'ия',col:hcol(id),rel:s.rel,gov:pick(GOV),dev:s.dev*.8,un:{...s.un},fac:s.fac.filter(f=>f.on).map(f=>({...f}))};let n=0;
+ for(let k=0;k<TW*TH;k++)if(t.own[k]==s.id){const[a,b,c]=sv(k%TW,k/TW|0);if((a-x)**2+(b-y)**2+(c-z)**2<.06){t.own[k]=id;n++}}
+ if(n<20){for(let k=0;k<TW*TH;k++)if(t.own[k]==id)t.own[k]=s.id;return}
+ p.states.push(ns);let cn=0;for(const c of p.cities)if(t.own[c.i]==id){c.st=id;cn++}if(!cn)addCity(p,ns,q);if(Math.random()<.5)ns.rel=pickRel(ns.gov);borders(p);log('🏴 От '+s.name+' отделилась новая страна '+ns.name+' ('+p.name+')')}
+const EPS=6;
+function accel(a,top){let ax=0,ay=0;
+ if(a.host&&!top){const h=B.find(o=>o.uid===a.host);if(h&&Math.hypot(h.x-a.x,h.y-a.y)<75){const[hx,hy]=accel(h,1),dx=h.x-a.x,dy=h.y-a.y,dd=Math.sqrt(dx*dx+dy*dy+EPS),f=G*h.m/(dd*dd*dd);return[hx+dx*f,hy+dy*f]}a.host=null}
+ for(const o of B)if(o!==a&&(o.m>=1000||a.m<1000&&(o.m>=a.m*10||a.t=='rock'&&o.t=='rock'))){const dx=o.x-a.x,dy=o.y-a.y,d2=dx*dx+dy*dy+EPS,dd=Math.sqrt(d2),q=o.t=='bh'?Math.max(dd-o.r*1.3,3):dd,f=G*o.m*(a.t=='rock'&&o.t=='rock'?5:1)/(q*q)/dd;ax+=dx*f;ay+=dy*f}
+ return[ax,ay]}
+function acc(a){[a.ax,a.ay]=accel(a)}
+function physics(dt){if(!grav){for(const a of B)if(a!==drag?.b){a.x+=a.vx*dt;a.y+=a.vy*dt}}
+ else{for(const a of B){if(a===drag?.b)continue;if(a.ax===undefined)acc(a);a.vx+=a.ax*dt/2;a.vy+=a.ay*dt/2;a.x+=a.vx*dt;a.y+=a.vy*dt}
+  for(const a of B){if(a===drag?.b)continue;acc(a);a.vx+=a.ax*dt/2;a.vy+=a.ay*dt/2}}
+ for(let i=0;i<B.length;i++)for(let j=i+1;j<B.length;j++){const a=B[i],b=B[j];if(!(a.imm>0||b.imm>0)&&Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r*.8){collide(a,b);return}}}
+function expand(p,dt){const t=p.tex;p.ek=(p.ek||0)+dt;if(p.ek<.8)return;p.ek=0;const rate={};for(const s of p.states)rate[s.id]=.05+s.dev*.002;let ch=0;
+ for(let q=0;q<TW*TH;q++){const a=t.own[q];if(a<0||Math.random()>rate[a])continue;const i=q%TW,j=q/TW|0,r=[j*TW+(i+1)%TW,j*TW+(i+TW-1)%TW,j>0?q-TW:q,j<TH-1?q+TW:q][Math.random()*4|0];if(t.own[r]<0&&t.H[r]>=t.th){t.own[r]=a;ch=1}}
+ if(ch)borders(p)}
+function war(p,dt){const t=p.tex;
+ if(!p.war){if(p.states.length>1&&p.adj&&Math.random()<dt*.02){const a=pick(p.states),nb=[...(p.adj[a.id]||[])],df=nb.filter(i=>p.states.find(s=>s.id==i)?.rel!=a.rel);if(nb.length){const b=df.length&&Math.random()<.6?pick(df):pick(nb),D=p.states.find(s=>s.id==b);p.war={a:a.id,b,t:0,k:0};log('⚔️ '+a.name+' объявила войну государству '+D.name+' ('+p.name+')'+(D.rel!=a.rel?': религиозный конфликт, '+a.rel+' против '+D.rel:''))}}return}
+ const w=p.war,A=p.states.find(s=>s.id==w.a),D=p.states.find(s=>s.id==w.b);if(!A||!D){p.war=null;return}
+ w.t+=dt;w.k+=dt;if(w.k<.8)return;w.k=0;
+ const pw=s=>s.dev*(1+(s.fac.some(f=>f.on&&f.r=='Металл')?.5:0)+(s.fac.some(f=>f.on&&f.r=='Станки')?.5:0))+5,ra=pw(A)/(pw(A)+pw(D));
+ for(let n=0;n<20;n++){const win=Math.random()<ra?w.a:w.b,los=win==w.a?w.b:w.a;for(let k=0;k<300;k++){const q=Math.random()*TW*TH|0;if(t.own[q]!=los)continue;const i=q%TW,j=q/TW|0;if([j*TW+(i+1)%TW,j*TW+(i+TW-1)%TW,j>0?q-TW:q,j<TH-1?q+TW:q].some(r=>t.own[r]==win)){t.own[q]=win;for(const c of p.cities)if(c.i==q)c.st=win;break}}}
+ borders(p);const lost=[A,D].find(s=>s.area<4);
+ if(lost||w.t>120){const win=lost?(lost==A?D:A):(ra>.5?A:D);log(lost?'🏳 '+lost.name+' пала в войне. '+win.name+' победила':'🕊 Война на '+p.name+' закончилась миром');
+  if(lost){p.states=p.states.filter(s=>s!=lost);p.cities=p.cities.filter(c=>c.st!=lost.id);for(let q=0;q<TW*TH;q++)if(t.own[q]==lost.id)t.own[q]=win.id;borders(p)}p.war=null}}
+function stInfo(s,p){const ct=p.cities.filter(c=>c.st==s.id).map(c=>c.name).join(', '),w=p.war&&(p.war.a==s.id||p.war.b==s.id)?'<br>⚔️ Война':'';return `<b style="color:${s.col}">${s.name}</b> — ${s.gov.toLowerCase()} правительство<br>Религия: ${s.rel} (${REL[s.rel]})<br>Развитие ${s.dev|0}% — ${era(s.dev).n} (как у нас ${era(s.dev).y}) · год ${p.year|0}${w}<br>Города: ${ct}<br>Производство: ${s.fac.map(f=>(f.on?'✅':'⛔')+f.n).join(', ')}`}
+function pickState(e){const p=view;if(!p.tex||!p.states){p.sel=null;return}const b=c.getBoundingClientRect(),r=Math.min(W,H)*.38*VR.z,nx=(e.clientX-b.left-W/2)/r,ny=-(e.clientY-b.top-H/2)/r,d=nx*nx+ny*ny;if(d>=1){p.sel=null;return}
+ const nz=Math.sqrt(1-d),ca=Math.cos(VR.a),sa=Math.sin(VR.a),ct=Math.cos(VR.t),st=Math.sin(VR.t),y1=ny*ct+nz*st,z1=-ny*st+nz*ct,x2=nx*ca-z1*sa,z2=nx*sa+z1*ca,i=((Math.atan2(z2,x2)/6.2832+1)%1)*TW|0,j=Math.min(TH-1,Math.max(0,(Math.asin(y1)/Math.PI+.5)*TH|0));
+ const id=p.tex.own[j*TW+i];p.sel=p.states.find(s=>s.id==id)||null}
+const OFF=document.createElement('canvas');OFF.width=OFF.height=96;let FR=0;const OG=OFF.getContext('2d'),IMG=OG.createImageData(96,96);
+function drawSphere(p,cx,cy,r){if(!p.tex)genTex(p);const t=p.tex,N=96,z=VR.z,ca=Math.cos(VR.a),sa=Math.sin(VR.a),ct=Math.cos(VR.t),st=Math.sin(VR.t),D=IMG.data,col={};
+ if(p.states)for(const s of p.states)col[s.id]=[parseInt(s.col.slice(1,3),16),parseInt(s.col.slice(3,5),16),parseInt(s.col.slice(5,7),16)];
+ if(FR++%2==0)for(let py=0;py<N;py++)for(let px=0;px<N;px++){const nx=((px+.5)/N*2-1)/z,ny=-((py+.5)/N*2-1)/z,o=(py*N+px)*4,d2=nx*nx+ny*ny;if(d2>=1){D[o+3]=0;continue}
+  const nz=Math.sqrt(1-d2),y1=ny*ct+nz*st,z1=-ny*st+nz*ct,x2=nx*ca-z1*sa,z2=nx*sa+z1*ca,i=((Math.atan2(z2,x2)/6.2832+1)%1)*TW|0,j=Math.min(TH-1,Math.max(0,(Math.asin(y1)/Math.PI+.5)*TH|0)),q=j*TW+i;
+  let a0=t.base[q*3],b0=t.base[q*3+1],c0=t.base[q*3+2];const a=t.own[q];
+  if(a>=0&&col[a]){const k=t.bd[q]?.85:.35,cc=t.bd[q]?[255,255,255]:col[a];a0+=(cc[0]-a0)*k;b0+=(cc[1]-b0)*k;c0+=(cc[2]-c0)*k}
+  const sh=.35+.65*Math.max(0,-nx*.45+ny*.4+nz*.8);D[o]=a0*sh;D[o+1]=b0*sh;D[o+2]=c0*sh;D[o+3]=255}
+ OG.putImageData(IMG,0,0);g.imageSmoothingEnabled=true;g.drawImage(OFF,cx-r,cy-r,r*2,r*2);
+ if(p.cities)for(const c of p.cities){const S=p.states.find(s=>s.id==c.st);if(!S)continue;const cl=Math.cos(c.lat),ux=cl*Math.cos(c.lon),uy=Math.sin(c.lat),uz=cl*Math.sin(c.lon),x1=ux*ca+uz*sa,z1=-ux*sa+uz*ca,y2=uy*ct-z1*st,z2=uy*st+z1*ct;if(z2<.1)continue;
+  const X=cx+x1*r*z,Y=cy-y2*r*z;if(z<2.2)circ(X,Y,2.5,'#ffe28a');else city(X,Y,r*z*.05*z2,S,c)}
+ if(p.boats)for(const b of p.boats){const S=p.states.find(s=>s.id==b.st);if(!S)continue;const lat=(b.y+.5)/TH*Math.PI-Math.PI/2,lon=b.x/TW*6.2832,cl=Math.cos(lat),ux=cl*Math.cos(lon),uy=Math.sin(lat),uz=cl*Math.sin(lon),x1=ux*ca+uz*sa,z1=-ux*sa+uz*ca,y2=uy*ct-z1*st,z2=uy*st+z1*ct;if(z2<.15)continue;const X=cx+x1*r*z,Y=cy-y2*r*z;if(z<1.5)circ(X,Y,1.5,'#fff');else boat(X,Y,r*z*.03*z2,ERAS.indexOf(era(S.dev)))}}
+function city(X,Y,s,S,c){const n=3+(S.dev/12|0);g.fillStyle=S.col+'99';g.fillRect(X-s*3,Y-s*2,s*6,s*4);
+ const E=ERAS.indexOf(era(S.dev));for(let k=0;k<n;k++)house(X-s*2.6+(k%4)*s*1.5,Y-s*1.6+(k/4|0)*s*1.5,s,E,k+c.i);
+ S.fac.filter(f=>f.on&&f.m>=20).slice(0,3).forEach((f,k)=>{const fx=X+s*3.2+k*s*1.4,fy=Y+s*1.5,ph=(performance.now()/900+k)%1;g.fillStyle='#6b6f7d';g.fillRect(fx,fy-s*1.1,s*1.2,s*1.1);g.fillStyle='#3d4050';g.fillRect(fx+s*.8,fy-s*2.2,s*.3,s*1.2);circ(fx+s*.95,fy-s*2.4-ph*s*2,s*(.3+ph*.5),'rgba(200,200,210,'+(.5-ph*.4)+')')});
+ g.fillStyle='#fff';g.font=Math.max(9,s*1.1)+'px "Exo 2"';g.textAlign='center';g.fillText(c.name,X,Y+s*3.6)}
+function drawView(p,t){const cx=W/2,cy=H/2,r=Math.min(W,H)*.38;NW.innerHTML=(p.news||[]).slice(0,4).map(n=>`<span style="color:var(--dim)">${n.y} г.</span> ${n.t}`).join('<br>');g.save();
+ if(p.def>.005){const k=p.def*Math.cos(p.wob);g.translate(cx,cy);g.rotate(p.da);g.scale(1-k,1+k*.7);g.rotate(-p.da);g.translate(-cx,-cy)}
+ drawPlanet(p,t);
+ for(const q of p.bites||[]){const bx=cx+Math.cos(q.a)*r,by=cy+Math.sin(q.a)*r;circ(bx,by,r*q.s,'#05060f');g.strokeStyle='rgba(255,140,60,.6)';g.lineWidth=2;g.beginPath();g.arc(bx,by,r*q.s,0,7);g.stroke()}
+ g.restore()}
+c.addEventListener('wheel',e=>{if(view){e.preventDefault();VR.z=Math.max(1,Math.min(6,VR.z*(e.deltaY<0?1.15:.87)))}},{passive:false});
+bZi.onclick=()=>VR.z=Math.min(6,VR.z*1.5);bZo.onclick=()=>VR.z=Math.max(1,VR.z/1.5);
+function giantify(b){b.kind='giant';b.m=600*R(.9,1.1);b.r=16;b.life=0;b.rings=Math.random()<.75;b.rt=R(-.5,.5);b.bands=Math.random()<.5?['#d9b38c','#c98f5a','#f0d9b5']:['#8fb7e8','#6f95cf','#c4dcf5']}
+function spawn(x,y){const b=make(tool=='giant'||tool=='moon'?'planet':tool,x,y);if(tool=='giant')giantify(b);if(tool=='moon'){b.kind='moon';b.m=8;b.r=4}if(tool=='planet'&&pkind!='random'){b.kind=pkind;if(pkind=='normal'){b.water=R(.4,.7);b.land=1-b.water}}return b}
+function ring(b,back){g.save();g.translate(b.x,b.y);g.rotate(b.rt);g.scale(1,.3);g.lineWidth=b.r*.35;for(const[k,c]of[[1.6,'rgba(220,200,160,.75)'],[2,'rgba(200,180,140,.5)']]){g.strokeStyle=c;g.beginPath();g.arc(0,0,b.r*k,back?Math.PI:0,back?2*Math.PI:Math.PI);g.stroke()}g.restore()}
+function moonOrbit(b){let h=null,hd=1e9;for(const o of B)if(o.t=='planet'&&o.kind!='moon'&&o!==b){const d=Math.hypot(o.x-b.x,o.y-b.y);if(d<hd){hd=d;h=o}}if(!h)return false;
+ let s=null,sk=0;for(const o of B)if(o.m>=1000||o.m>h.m*10){const d=Math.hypot(o.x-h.x,o.y-h.y),k=o.m/d/d;if(k>sk){sk=k;s=o}}
+ const hill=s?Math.hypot(s.x-h.x,s.y-h.y)*Math.cbrt(h.m/(3*s.m)):200,rr=Math.max(h.r+b.r+8,hill*.5),ux=hd>1?(b.x-h.x)/hd:1,uy=hd>1?(b.y-h.y)/hd:0,v=Math.sqrt(G*h.m*rr*rr/Math.pow(rr*rr+6,1.5));
+ h.uid=h.uid||Math.random();b.host=h.uid;b.x=h.x+ux*rr;b.y=h.y+uy*rr;b.vx=h.vx-uy*v;b.vy=h.vy+ux*v;return h.name}
+function orbit(b){let best=null,s=0;for(const o of B)if(o!==b&&(o.m>=1000||o.m>b.m*10)){const d=Math.hypot(o.x-b.x,o.y-b.y),k=o.m/d/d;if(k>s){s=k;best=o}}
+ if(!best)return;const dx=b.x-best.x,dy=b.y-best.y,d=Math.hypot(dx,dy),v=Math.sqrt(G*(best.m+b.m)/d);b.vx=best.vx-dy/d*v;b.vy=best.vy+dx/d*v;
+ if(b.m>=1000){const k=b.m/(best.m+b.m),rx=b.vx-best.vx,ry=b.vy-best.vy;b.vx-=rx*k;b.vy-=ry*k;best.vx-=rx*k;best.vy-=ry*k}}
+function chance(p){if(p.kind!='normal'||p.water<.25||p.land<.2)return 0;let best=0;for(const o of B){const d=Math.hypot(o.x-p.x,o.y-p.y);if(o.t=='bh'&&d<160)return 0;if(o.t=='star'&&d>90&&d<230)best=Math.max(best,1-Math.abs(d-160)/70)}
+ return best*(1-Math.abs(p.water-.55)*1.4)}
+const hab=p=>chance(p)>0;
+function boom(x,y,n,col,loud){for(let i=0;i<n;i++){const a=R(0,7),s=R(20,160);P.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,l:1,col})}if(snd&&ac)bang(loud)}
+function physics(dt){for(const a of B){if(a===drag?.b||!grav)continue;let ax=0,ay=0;
+ for(const o of B)if(o!==a&&(o.m>=1000||a.m<1000&&(o.m>=a.m*10||a.t=='rock'&&o.t=='rock'))){const dx=o.x-a.x,dy=o.y-a.y,d2=dx*dx+dy*dy+60,dd=Math.sqrt(d2),q=o.t=='bh'?Math.max(dd-o.r*1.3,3):dd,f=G*o.m*(a.t=='rock'&&o.t=='rock'?5:1)/(q*q)/dd;ax+=dx*f;ay+=dy*f}
+ a.vx+=ax*dt;a.vy+=ay*dt}
+ for(const a of B)if(a!==drag?.b){a.x+=a.vx*dt;a.y+=a.vy*dt}
+ for(let i=0;i<B.length;i++)for(let j=i+1;j<B.length;j++){const a=B[i],b=B[j];if(!(a.imm>0||b.imm>0)&&Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r*.8){collide(a,b);return}}}
+function mergeMom(big,sm){const M=big.m+sm.m;big.vx=(big.vx*big.m+sm.vx*sm.m)/M;big.vy=(big.vy*big.m+sm.vy*sm.m)/M;big.m=M}
+function remove(b){const i=B.indexOf(b);if(i>=0)B.splice(i,1);if(view===b)back()}
+function born(b){b.t='planet';b.kind=['normal','normal','ice','lava'][Math.random()*4|0];b.water=Math.random();b.land=1-b.water;b.name=nm();b.life=0;b.prog=0;b.cr=[];b.r=Math.max(b.r,7);boom(b.x,b.y,20,'#c9b8a0',.3);log('🌑 Из обломков собралась новая планета '+b.name)}
+function shatter(big,sm,v,na){const T=big.m+sm.m,cx=(big.vx*big.m+sm.vx*sm.m)/T,cy=(big.vy*big.m+sm.vy*sm.m)/T,loss=big.m*Math.min(.35,v/400),mass=sm.m+loss,rk=B.filter(b=>b.t=='rock').length,n=Math.max(3,Math.min(22,160-rk,6+v/12|0));
+ big.m-=loss;big.r*=Math.cbrt(big.m/(big.m+loss));big.bites=(big.bites||[]).concat({a:na,s:Math.min(.55,.25+loss/big.m)}).slice(-4);
+ {const ch=make('rock',big.x+Math.cos(na)*big.r*1.7,big.y+Math.sin(na)*big.r*1.7);ch.m=loss*.5;ch.r=Math.max(3,big.r*.45);ch.vx=cx+Math.cos(na)*v*.25;ch.vy=cy+Math.sin(na)*v*.25;ch.imm=.8;B.push(ch)}big.life=0;big.cr=[];big.vx=cx;big.vy=cy;
+ for(let i=0;i<n;i++){const a=na+R(-1.3,1.3),d=big.r+5+R(0,sm.r*2),f=make('rock',big.x+Math.cos(a)*d,big.y+Math.sin(a)*d),s=R(.2,.7)*v;f.m=mass/n;f.r=Math.max(2,Math.cbrt(f.m/15)*3.5);f.vx=cx+Math.cos(a)*s;f.vy=cy+Math.sin(a)*s;f.imm=.6;B.push(f)}
+ boom(sm.x,sm.y,80,'#ffb26b',1.2);remove(sm);log('💥 '+sm.name+' разлетелась на '+n+' обломков! '+big.name+' повреждена')}
+function tidal(){if(!grav)return;for(const h of B){if(h.t!='bh')continue;for(const b of B){if(b===h||b===drag?.b||!(b.t=='planet'||b.t=='star'))continue;const d=Math.hypot(b.x-h.x,b.y-h.y);
+ if(d<h.r*(b.t=='planet'?4.5:3)+b.r&&b.m<h.m*.5){tear(h,b);return}}}}
+function tear(h,b){const a=Math.atan2(b.y-h.y,b.x-h.x),n=b.t=='star'?22:12,tx=-Math.sin(a),ty=Math.cos(a);
+ for(let i=0;i<n;i++){const k=(i/n-.5)*2,f=make('rock',b.x+Math.cos(a)*k*b.r*3+tx*R(-3,3),b.y+Math.sin(a)*k*b.r*3+ty*R(-3,3)),s=1-k*.3;f.m=b.t=='star'?.4:b.m/n;f.r=2.5;f.hot=b.t=='star';f.vx=h.vx+(b.vx-h.vx)*s;f.vy=h.vy+(b.vy-h.vy)*s;f.imm=.5;B.push(f)}
+ h.feed=(h.feed||0)+.5;boom(b.x,b.y,30,b.t=='star'?'#ffb14a':'#c9b8a0',.7);log('🍝 '+(b.name||'Звезда')+' разорвана приливными силами чёрной дыры');remove(b)}
+function kilonova(big,sm){mergeMom(big,sm);big.def=0;boom(big.x,big.y,220,'#ffd84a',1.5);for(let i=0;i<4;i++)GW.push({x:big.x,y:big.y,r:i*20,l:1});
+ for(let i=0;i<12;i++){const a=R(0,7),d=big.r+8+R(0,10),f=make('rock',big.x+Math.cos(a)*d,big.y+Math.sin(a)*d),s=R(80,200);f.vx=big.vx+Math.cos(a)*s;f.vy=big.vy+Math.sin(a)*s;f.hot=1;f.imm=.8;B.push(f)}
+ if(Math.random()<.65){big.t='bh';big.r=Math.max(6,14*Math.pow(big.m/9000,.6));big.feed=1;big.ja=R(0,3);log('🌟 Килоновая! Пульсары слились в чёрную дыру, а обломки полны золота')}
+ else{big.t='magnetar';big.r=11;big.fl=2;log('🌟 Килоновая! Пульсары слились в магнетар со сверхсильным магнитным полем')}
+ remove(sm)}
+function flare(p){p.fl=R(3,6);GW.push({x:p.x,y:p.y,r:0,l:.7,c:1});for(const b of B)if(b!==p&&b.m<500){const dx=b.x-p.x,dy=b.y-p.y,d=Math.hypot(dx,dy)||1;if(d<220){const k=90*(1-d/220)/d;b.vx+=dx*k;b.vy+=dy*k}}if(snd&&ac)zap()}
+function collide(a,b){const big=a.m>=b.m?a:b,sm=big===a?b:a,M=big.m+sm.m,v=Math.hypot(sm.vx-big.vx,sm.vy-big.vy),na=Math.atan2(sm.y-big.y,sm.x-big.x);
+ big.def=Math.min(.45,(big.def||0)+Math.min(.4,v/300)*Math.min(1,sm.m/big.m*3+.05));big.da=na;big.wob=0;
+ if(sm.t=='rock'&&big.t!='bh'){mergeMom(big,sm);if(big.t=='rock'){big.r=Math.cbrt(big.r**3+sm.r**3);if(big.m>=60)born(big)}remove(sm);return}
+ if(sm.t=='planet'&&big.t=='planet'&&v>45){shatter(big,sm,v,na);return}
+ if((sm.t=='pulsar'||sm.t=='magnetar')&&(big.t=='pulsar'||big.t=='magnetar')){kilonova(big,sm);return}
+ big.vx=(big.vx*big.m+sm.vx*sm.m)/M;big.vy=(big.vy*big.m+sm.vy*sm.m)/M;big.m=M;
+ if(big.t=='bh'){big.def=0;big.feed=(big.feed||0)+(sm.t=='rock'?.12:.9);big.ja=big.ja??R(0,3);
+ if(sm.t=='bh'){big.m*=.95;for(let i=0;i<4;i++)GW.push({x:big.x,y:big.y,r:i*25,l:1});if(snd&&ac)chirp();log('🌀 Две чёрные дыры слились! По космосу пошли гравитационные волны')}
+ else if(sm.t!='rock'){boom(sm.x,sm.y,25,'#ff9a3c',.6);log('⚫ Чёрная дыра поглотила '+(sm.name||{star:'звезду',pulsar:'пульсар',magnetar:'магнетар'}[sm.t]||'объект'))}
+ big.r=Math.max(6,14*Math.pow(big.m/9000,.6))}
+ else if(sm.t=='planet'&&big.t=='planet'){big.r=Math.cbrt(big.r**3+sm.r**3);big.life=0;big.cr=[];big.water=(big.water+sm.water)/2;big.land=1-big.water;big.tex=null;big.states=null;boom(sm.x,sm.y,70,'#ffb26b',1);log('💥 '+big.name+' и '+sm.name+' столкнулись! Жизнь уничтожена')}
+ else if(sm.t=='planet'){boom(sm.x,sm.y,40,'#ffe08a',.8);log('🔥 '+sm.name+' сгорела в звезде')}
+ else{big.r=Math.min(40,big.r*1.15);boom(sm.x,sm.y,120,'#fff',1.3);log(sm.t=='star'&&big.t=='star'?'🌟 Две звезды слились! Огромная вспышка':'🌟 Звезда врезалась в нейтронную звезду! Вспышка')}
+ B.splice(B.indexOf(sm),1);if(view===sm)back()}
+function sim(dt){const vm=B.reduce((m,b)=>Math.max(m,Math.abs(b.vx)+Math.abs(b.vy)),0),ns=Math.min(24,Math.max(6,Math.ceil(vm*dt/1.5)));for(let k=0;k<ns;k++)physics(dt/ns);tidal();for(const w of GW){w.r+=dt*260;w.l-=dt*.45}GW=GW.filter(w=>w.l>0);
+ for(const s of SH){const dx=s.m.x-s.x,dy=s.m.y-s.y,d=Math.hypot(dx,dy);if(!B.includes(s.m))s.done=1;else if(d<s.m.r+2){s.done=1;if(!s.m.colony){s.m.colony=s.s.name;log('🚀 '+s.s.name+' основала колонию на спутнике '+s.m.name)}}else{s.x+=dx/d*60*dt;s.y+=dy/d*60*dt}}SH=SH.filter(s=>!s.done);
+ B=B.filter(b=>Math.abs(b.x-W/2)<W*3&&Math.abs(b.y-H/2)<H*3);
+ for(const p of P){p.x+=p.vx*dt;p.y+=p.vy*dt;p.l-=dt*.8}P=P.filter(p=>p.l>0);
+ for(const p of B){p.ph+=dt;if(p.imm>0)p.imm-=dt;if(p.def>.005){p.wob+=dt*14;p.def*=Math.exp(-dt*1.6)}if(p.t=='bh')p.feed=(p.feed||0)*Math.exp(-dt*.5);if(p.t=='magnetar'&&(p.fl-=dt)<0)flare(p);if(p.t!='planet')continue;
+  if(hab(p)&&p.life<5){p.prog+=dt*R(.004,.012)*(.3+chance(p));if(p.prog>=1){p.prog=0;p.life++;log('🌱 '+p.name+': '+STAGE[p.life].toLowerCase())}}
+  if(p.life>0&&Math.random()<dt*.003){p.life--;log('☄️ Метеорит упал на '+p.name)}
+  civ(p,dt);if(p.life>=4&&p.cr.length<30)p.cr.push({x:R(-.8,.8),y:R(-.8,.8),vx:R(-.1,.1),vy:R(-.1,.1)});if(p.life<4)p.cr=[]}}
+function seeded(b){let s=b.seed;return()=>(s=(s*9301+49297)%233280)/233280}
+function circ(x,y,r,col){g.fillStyle=col;g.beginPath();g.arc(x,y,r,0,7);g.fill()}
+function drawBody(b,t){if(!(b.def>.005))return drawBody0(b,t);const k=b.def*Math.cos(b.wob);g.save();g.translate(b.x,b.y);g.rotate(b.da);g.scale(1-k,1+k*.7);g.rotate(-b.da);g.translate(-b.x,-b.y);drawBody0(b,t);g.restore()}
+function drawBody0(b,t){const{x,y,r}=b;if(b.t=='rock'){circ(x,y,r,b.hot?'#ff9a3c':'#8a8073');circ(x-r*.3,y-r*.3,r*.4,b.hot?'#ffe08a':'#a89c8c');return}
+ if(b.t=='star'){const gr=g.createRadialGradient(x,y,r*.5,x,y,r*3);gr.addColorStop(0,b.col+'88');gr.addColorStop(1,'transparent');g.fillStyle=gr;g.beginPath();g.arc(x,y,r*3,0,7);g.fill();
+  for(let i=0;i<5;i++)circ(x,y,r*(1-i*.19)*(1+.04*Math.sin(t/400+i)),i%2?'#fff8e0':b.col);
+  const rn=seeded(b);for(let i=0;i<5;i++)circ(x+(rn()-.5)*r,y+(rn()-.5)*r,r*.12,'#ffb14a')}
+ else if(b.t=='bh'){const fd=Math.min(1,b.feed||0);
+  if(fd>.05){g.strokeStyle=`rgba(170,210,255,${fd*.7})`;g.lineWidth=3;const ja=b.ja||0;for(const s of[0,Math.PI]){g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(ja+s)*r*(6+fd*10),y+Math.sin(ja+s)*r*(6+fd*10));g.stroke()}}
+  g.save();g.translate(x,y);g.scale(1,.35);for(let i=0;i<40;i++){const a=b.ph*(2.5-i%5*.3)+i*.9,rr=r*(1.6+(i%7)*.25);circ(Math.cos(a)*rr,Math.sin(a)*rr,1.5+fd*2,`rgba(255,${150+i%4*25},80,${.35+fd*.6})`)}g.restore();
+  g.strokeStyle='rgba(255,230,190,.8)';g.lineWidth=1.5;g.beginPath();g.arc(x,y,r*1.25,0,7);g.stroke();circ(x,y,r,'#000')}
+ else if(b.t=='magnetar'){g.strokeStyle='rgba(200,120,255,.5)';g.lineWidth=1.5;for(let i=0;i<4;i++){g.beginPath();g.ellipse(x,y,r*(2+i*.6),r*(1+i*.3)*(1+.1*Math.sin(t/200+i)),i*.8+b.ph*.3,0,7);g.stroke()}for(let i=0;i<3;i++)circ(x,y,r*(1-i*.3),i%2?'#fff':'#c27bff')}
+ else if(b.t=='pulsar'){const a=b.ph*3;g.fillStyle='rgba(150,220,255,.18)';for(const s of[0,Math.PI]){g.beginPath();g.moveTo(x,y);g.arc(x,y,260,a+s-.06,a+s+.06);g.fill()}
+  for(let i=0;i<3;i++)circ(x,y,r*(1-i*.3)*(1+.25*Math.abs(Math.sin(b.ph*6))),i%2?'#fff':'#7fdcff')}
+ else{const K=b.kind,rn=seeded(b);if(b.rings)ring(b,1);circ(x,y,r,K=='ice'?'#a9d8f5':K=='lava'?'#3a0f0a':K=='moon'?'#8d8d96':K=='giant'?b.bands[0]:'#2f6fd6');g.save();g.beginPath();g.arc(x,y,r,0,7);g.clip();
+  if(K=='giant')for(let i=0;i<6;i++){g.fillStyle=b.bands[i%3];g.fillRect(x-r,y-r+i*r/3,r*2,r/6)}
+  else for(let i=0;i<(K=='moon'?4:Math.round(b.land*6)+1);i++)circ(x+(rn()-.5)*r*1.6,y+(rn()-.5)*r*1.6,r*(.25+rn()*.3),K=='ice'?'#f4fbff':K=='lava'?'#ff6a2a':K=='moon'?'#6e6e78':b.life>=3?'#4caf5a':'#b08a5a');g.restore();if(b.rings)ring(b,0);for(const q of b.bites||[])circ(x+Math.cos(q.a)*r,y+Math.sin(q.a)*r,r*q.s,'#05060f');if(b.colony){g.strokeStyle='#ffe28a';g.lineWidth=1;g.beginPath();g.arc(x,y,r+2,0,7);g.stroke()}
+  if(b.life){g.strokeStyle='#7dff9a';g.lineWidth=1.5;g.beginPath();g.arc(x,y,r+3,0,7);g.stroke()}
+  g.fillStyle='#cfd8ff';g.font='11px "Exo 2"';g.textAlign='center';g.fillText(b.name,x,y+r+13)}}
+function drawSpace(t){for(const[x,y,s]of bg){g.fillStyle=`rgba(255,255,255,${.3+.5*s*Math.abs(Math.sin(t/900+s*9))})`;g.fillRect(x,y,1.5,1.5)}
+ for(const b of B)drawBody(b,t);for(const s of SH)rocket(s);for(const w of GW){g.strokeStyle=w.c?`rgba(200,120,255,${w.l})`:`rgba(160,200,255,${w.l*.6})`;g.lineWidth=2;g.beginPath();g.arc(w.x,w.y,w.r,0,7);g.stroke()}for(const p of P){g.globalAlpha=p.l;circ(p.x,p.y,2.5,p.col)}g.globalAlpha=1;
+ if(drag&&drag.moved){g.strokeStyle='#ffd27a';g.setLineDash([6,6]);g.lineWidth=2;g.beginPath();g.moveTo(drag.b.x,drag.b.y);g.lineTo(drag.x,drag.y);g.stroke();g.setLineDash([]);circ(drag.x,drag.y,4,'#ffd27a')}}
+function drawPlanet(p,t){p._land=[];const cx=W/2,cy=H/2,r=Math.min(W,H)*.38,rnd=seeded(p),rot=t/6000;
+ for(const[x,y,s]of bg){g.fillStyle=`rgba(255,255,255,${.2+.4*s})`;g.fillRect(x,y,1.5,1.5)}
+ g.save();g.beginPath();g.arc(cx,cy,r,0,7);g.clip();if(p.kind!='giant')drawSphere(p,cx,cy,r);else{g.fillStyle=p.bands[0];g.fillRect(cx-r,cy-r,r*2,r*2)}
+ if(p.kind=='giant')for(let i=0;i<10;i++){g.fillStyle=p.bands[i%3];g.fillRect(cx-r,cy-r+i*r/5+Math.sin(t/2000+i)*4,r*2,r/9)}
+ for(let i=0;i<0;i++){const ax=rnd()*2-1,ay=rnd()*1.6-.8,ar=r*(.2+rnd()*.35),x=cx+((ax+rot)%2+3)%2*r-r;
+  circ(x,cy+ay*r,ar,{ice:'#f4fbff',lava:'#ff6a2a',moon:'#5c5c66'}[p.kind]||(p.life>=3?'#3f9e4b':p.life>=2?'#7a9a5a':'#a7865a'));
+  if(p.states){const st=p.states.reduce((m,s)=>Math.hypot(s.sx-ax,s.sy-ay)<Math.hypot(m.sx-ax,m.sy-ay)?s:m);g.fillStyle=st.col+'55';g.beginPath();g.arc(x,cy+ay*r,ar,0,7);g.fill();g.strokeStyle=p.sel===st?'#fff':st.col;g.lineWidth=p.sel===st?3:1.5;g.stroke();p._land.push({x,y:cy+ay*r,r:ar,st});for(let k=0;k<Math.ceil(st.dev/20);k++)circ(x+Math.sin(i*7+k*3)*ar*.6,cy+ay*r+Math.cos(i*5+k*11)*ar*.6,2.5,'#ffe28a')}}
+ if(p.life==1){g.fillStyle='rgba(120,255,180,.25)';g.fillRect(cx-r,cy-r,r*2,r*2)}
+ for(const k of []){k.x+=k.vx*.02;k.y+=k.vy*.02;if(Math.abs(k.x)>.9)k.vx*=-1;if(Math.abs(k.y)>.9)k.vy*=-1;circ(cx+k.x*r,cy+k.y*r,3,p.life>=5?'#fff':'#ffb26b')}
+ const sh=g.createRadialGradient(cx-r*.4,cy-r*.4,r*.2,cx,cy,r*1.1);sh.addColorStop(0,'transparent');sh.addColorStop(1,'rgba(0,0,20,.75)');g.fillStyle=sh;g.fillRect(cx-r,cy-r,r*2,r*2);g.restore();
+ if(p.sel&&p.states?.includes(p.sel))T.innerHTML=stInfo(p.sel,p);else T.textContent=`${p.name}${KN[p.kind]||''}: ${STAGE[p.life]}${p.states?' · '+(p.year|0)+' год · '+era(Math.max(...p.states.map(s=>s.dev))).n+' (нажми на государство)':''} · вода ${Math.round(p.water*100)}%, суша ${Math.round(p.land*100)}%`+` · шанс жизни ${Math.round(chance(p)*100)}%`}
+let last=0,tick=0;function loop(t){try{loop0(t)}catch(e){console.error(e);requestAnimationFrame(loop)}}
+function loop0(t){const dt=Math.min(.05,(t-last)/1000||0);last=t;sim(dt);if(view&&!vd)VR.a+=dt*.12;g.fillStyle='#05060f';g.fillRect(0,0,W,H);
+ view?drawView(view,t):drawSpace(t);
+ if(snd&&ac){if(view?.life&&Math.random()<dt*.6)ping(view.life);if(!view&&B.some(b=>b.t=='pulsar')&&(tick+=dt)>.75){tick=0;blip()}}
+ requestAnimationFrame(loop)}
+const pt=e=>{const r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+c.addEventListener('pointerdown',e=>{if(view){vd={x:e.clientX,y:e.clientY,m:0};c.setPointerCapture(e.pointerId);return}audio();const[x,y]=pt(e);c.setPointerCapture(e.pointerId);
+ let hit=B.find(b=>Math.hypot(b.x-x,b.y-y)<b.r+10);if(!hit&&tool=='none')return;drag={b:hit||spawn(x,y),isNew:!hit,x,y,sx:x,sy:y,moved:false};if(!hit)B.push(drag.b)});
+c.addEventListener('pointermove',e=>{if(view&&vd){const dx=e.clientX-vd.x,dy=e.clientY-vd.y;vd.m+=Math.abs(dx)+Math.abs(dy);vd.x=e.clientX;vd.y=e.clientY;VR.a+=dx*.008;VR.t=Math.max(-1.2,Math.min(1.2,VR.t+dy*.006));return}if(!drag)return;[drag.x,drag.y]=pt(e);if(Math.hypot(drag.x-drag.sx,drag.y-drag.sy)>8)drag.moved=true});
+c.addEventListener('pointerup',e=>{if(vd){if(vd.m<8)pickState(e);vd=null;return}if(!drag)return;const b=drag.b;
+ if(drag.moved){b.vx=(drag.x-b.x)*1.2;b.vy=(drag.y-b.y)*1.2;if(b.t=='planet')log('🎯 '+b.name+' запущена')}
+ else if(drag.isNew){if(b.t=='planet'){const h=b.kind=='moon'&&moonOrbit(b);if(h)log('🌙 У планеты '+h+' появился спутник '+b.name);else{orbit(b);log((b.kind=='giant'?'🪐 Появился газовый гигант ':'🌍 Появилась планета ')+b.name)}}else{if(b.t!='bh'&&B.some(o=>o!==b&&o.m>=1000)){orbit(b);log(b.t=='star'?'✨ Звезда вышла на орбиту вокруг соседа':'💫 Пульсар вышел на орбиту вокруг соседа')}else log({star:'✨ Зажглась звезда',bh:'⚫ Появилась чёрная дыра',pulsar:'💫 Появился пульсар'}[b.t])}}
+ else if(b.t=='planet'){view=b;VR.z=1;bBack.hidden=bZi.hidden=bZo.hidden=bEra.hidden=false;tools.hidden=true;kinds.hidden=true}drag=null});
+document.querySelectorAll('[data-t]').forEach(x=>x.onclick=()=>{tool=x.dataset.t;kinds.hidden=tool!='planet';document.querySelectorAll('[data-t]').forEach(y=>y.classList.toggle('on',y===x))});
+let pkind='random';document.querySelectorAll('[data-k]').forEach(x=>x.onclick=()=>{pkind=x.dataset.k;document.querySelectorAll('[data-k]').forEach(y=>y.classList.toggle('on',y===x));if(pkind=='normal')log('🌍 Ставь земную планету примерно на среднем расстоянии от звезды: там шанс жизни выше');else if(pkind!='random')log('На таких планетах жизнь не появляется')});
+function back(){view=null;NW.innerHTML='';bBack.hidden=bZi.hidden=bZo.hidden=bEra.hidden=true;tools.hidden=false;kinds.hidden=tool!='planet';T.textContent='Тяни, чтобы задать направление. Тап по планете — приземлиться'}
+bBack.onclick=back;bGrav.onclick=()=>{grav=!grav;bGrav.classList.toggle('on',grav);bGrav.textContent=grav?'🧲 Гравитация':'🧲 Выкл';log(grav?'🧲 Гравитация включена':'🧲 Гравитация выключена: всё летит по прямой')};bClr.onclick=()=>{B=[];P=[];back();log('Космос очищен')};
+let ac,snd=true,master,amb;
+let wet,ci=0;const CH=[[57,64,69,72],[53,60,65,69],[48,55,64,67],[55,62,67,71]],hz=n=>440*Math.pow(2,(n-69)/12);
+function audio(){if(ac)return;ac=new AudioContext();master=ac.createGain();master.connect(ac.destination);
+ wet=ac.createGain();const dl=ac.createDelay(),fb=ac.createGain(),lp=ac.createBiquadFilter();dl.delayTime.value=.42;fb.gain.value=.5;lp.type='lowpass';lp.frequency.value=2000;
+ wet.connect(master);wet.connect(dl);dl.connect(lp).connect(fb).connect(dl);lp.connect(master);
+ amb=ac.createGain();amb.gain.value=.6;amb.connect(wet);chord();setInterval(chord,8000);setInterval(arp,450)}
+function chord(){const t=ac.currentTime,ch=CH[ci++%4];for(const n of ch)for(const det of[-5,5]){const o=ac.createOscillator(),gn=ac.createGain();o.type=det<0?'sine':'triangle';o.frequency.value=hz(n-12);o.detune.value=det;gn.gain.setValueAtTime(0,t);gn.gain.linearRampToValueAtTime(.035,t+3);gn.gain.linearRampToValueAtTime(0,t+9.5);o.connect(gn).connect(amb);o.start(t);o.stop(t+10)}}
+function arp(){if(!snd||Math.random()<.55)return;const n=CH[(ci+3)%4][Math.random()*4|0]+12,o=ac.createOscillator(),gn=ac.createGain(),t=ac.currentTime;o.frequency.value=hz(n);gn.gain.setValueAtTime(0,t);gn.gain.linearRampToValueAtTime(.04,t+.02);gn.gain.exponentialRampToValueAtTime(.001,t+1.6);o.connect(gn).connect(wet);o.start(t);o.stop(t+1.7)}
+function env(node,v,d){const gn=ac.createGain();gn.gain.setValueAtTime(v,ac.currentTime);gn.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);node.connect(gn).connect(master);return gn}
+function bang(v){const n=ac.createBufferSource(),buf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=buf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+ n.buffer=buf;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=900;n.connect(f);env(f,v,1.8);n.start();
+ const o=ac.createOscillator();o.frequency.setValueAtTime(140,ac.currentTime);o.frequency.exponentialRampToValueAtTime(25,ac.currentTime+1.2);env(o,v,1.4);o.start();o.stop(ac.currentTime+1.5)}
+function chirp(){const o=ac.createOscillator(),t=ac.currentTime;o.frequency.setValueAtTime(40,t);o.frequency.exponentialRampToValueAtTime(500,t+1.2);env(o,.4,1.3);o.start();o.stop(t+1.3);setTimeout(()=>bang(1.4),1200)}
+function zap(){const o=ac.createOscillator(),t=ac.currentTime;o.type='triangle';o.frequency.setValueAtTime(900,t);o.frequency.exponentialRampToValueAtTime(120,t+.5);env(o,.15,.6);o.start();o.stop(t+.6)}
+function blip(){const o=ac.createOscillator();o.type='sine';o.frequency.value=1800;env(o,.04,.15);o.start();o.stop(ac.currentTime+.1)}
+function ping(l){const o=ac.createOscillator();o.frequency.value=220*Math.pow(2,([0,3,5,7,10][Math.random()*5|0]+12*(l>3))/12);env(o,.06,2);o.start();o.stop(ac.currentTime+2)}
+bSnd.onclick=()=>{audio();snd=!snd;master.gain.setTargetAtTime(snd?1:0,ac.currentTime,.3);bSnd.textContent=snd?'🔊 Звук':'🔈 Звук'};
+const KEY='planet-sim-save';
+function save(k){try{localStorage.setItem(k,JSON.stringify({date:Date.now(),B:B.map(b=>{const{_land,sel,tex,adj,...o}=b;if(tex&&b.states)o.ownS=Array.from(tex.own);return o}),grav}));return true}catch(e){return false}}
+function load(k){try{const d=JSON.parse(localStorage.getItem(k));if(!d?.B)return false;B=d.B;grav=d.grav!==false;bGrav.classList.toggle('on',grav);bGrav.textContent=grav?'🧲 Гравитация':'🧲 Выкл';SH=[];P=[];GW=[];back();return true}catch(e){return false}}
+const NS=5,slot=i=>KEY+'-'+i,ls=k=>{try{return localStorage.getItem(k)}catch(e){return null}},sname=i=>ls(slot(i)+'-n')||'Слот '+(+i+1),esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function slots(){let h='';for(let i=0;i<NS;i++){let d=null;try{d=JSON.parse(ls(slot(i)))}catch(e){}
+ h+=`<div class="slot"><input data-i="${i}" value="${esc(sname(i))}" aria-label="Название слота ${i+1}"><button data-s="${i}" aria-label="Сохранить">💾</button><button data-l="${i}" aria-label="Загрузить" ${d?'':'disabled'}>📂</button><button data-d="${i}" aria-label="Удалить" ${d?'':'disabled'}>🗑</button><small>${d?new Date(d.date).toLocaleString('ru')+' · планет: '+d.B.filter(b=>b.t=='planet').length+' · объектов: '+d.B.length:'Пусто'}</small></div>`}
+ document.getElementById('slots').innerHTML=h}
+const SL=document.getElementById('slots');
+SL.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.s!=null){log(save(slot(d.s))?'💾 Сохранено в «'+esc(sname(d.s))+'»':'Не удалось сохранить: браузер запретил хранилище');slots()}
+ else if(d.l!=null){if(load(slot(d.l))){menu.hidden=true;log('📂 Загружено «'+esc(sname(d.l))+'»')}}
+ else if(d.d!=null){if(d.c){try{localStorage.removeItem(slot(d.d))}catch(e){}slots()}else{d.c=1;b.textContent='Точно?'}}};
+SL.onchange=e=>{const i=e.target.dataset.i;if(i!=null)try{localStorage.setItem(slot(i)+'-n',e.target.value.trim()||'Слот '+(+i+1))}catch(err){}};
+bSave.onclick=()=>{document.querySelector('#menu h2').textContent='Сохранения';slots();menu.hidden=false};mClose.onclick=()=>menu.hidden=true;
+setInterval(()=>save(KEY+'-auto'),30000);addEventListener('pagehide',()=>save(KEY+'-auto'));
+addEventListener('resize',size);size();
+if(!load(KEY+'-auto')){const s0=make('star',W/2,H/2);s0.m=3000;B.push(s0);for(const d of[60,115,170]){const p=make('planet',W/2+d,H/2);if(d==115){p.kind='normal';p.water=.6;p.land=.4}if(d==170){giantify(p);p.rings=true}orbit(p);B.push(p);if(d>60){const m=make('planet',p.x,p.y-30);m.kind='moon';m.m=8;m.r=4;moonOrbit(m);B.push(m)}}
+log('Вселенная создана. Тяни, чтобы запустить объект')}else log('📂 Продолжаем с того места, где ты остановился');requestAnimationFrame(loop);
+</script></body></html>
